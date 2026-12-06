@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/store-data/microsoft",
+      "destination": "/api/microsoft-catalog"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://gameinfo-server.onrender.com/api/:path*"
     }

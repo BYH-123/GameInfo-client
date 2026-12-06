@@ -11,6 +11,7 @@ const stores = {
 type Store = keyof typeof stores;
 const storeKeys = Object.keys(stores) as Store[];
 const storeLinks: Partial<Record<Store, string>> = {
+  microsoft: 'https://www.microsoft.com/ko-kr/store/deals/games/pc',
   ea: 'https://www.ea.com/ko/sales/deals',
   ubisoft: 'https://store.ubisoft.com/kr/deals',
 };
@@ -166,7 +167,7 @@ export function Deals() {
             {(unavailable || showingPrevious) && (
               <p role="status">
                 {showingPrevious
-                  ? '자동 조회가 차단되어 마지막으로 확인한 할인 목록을 표시합니다.'
+                  ? '최신 가격을 확인할 수 없어 마지막으로 확인한 할인 목록을 표시합니다.'
                   : `${stores[key]} 최신 할인 목록을 가져오지 못했습니다.`}
                 {storeLinks[key] && (
                   <> <a href={storeLinks[key]} target="_blank" rel="noopener noreferrer">공식 스토어에서 확인 ↗</a></>
