@@ -1,0 +1,178 @@
+body {
+  margin: 0;
+  background: #f4f6fa;
+  color: #15223a;
+  font: 16px/1.6 system-ui, sans-serif;
+}
+
+main {
+  max-width: 68rem;
+  margin: auto;
+  padding: 3rem 1.25rem;
+}
+
+h1 { line-height: 1.2; }
+
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.game {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .65rem;
+  padding: 1.4rem;
+  background: white;
+  border: 1px solid #d7e0ee;
+  border-radius: .75rem;
+}
+
+.game h2, .game p { margin: 0; }
+.game h2 { font-size: 1.15rem; line-height: 1.4; }
+.game a { margin-top: auto; color: #204faf; }
+
+.deals { margin-top: 3rem; }
+.deal-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.deal-controls button, .deal-controls select { font: inherit; padding: .3rem .65rem; }
+.deal-store { margin-top: 1.5rem; }
+.deal-list {
+  display: grid;
+  gap: .75rem;
+  max-height: 32rem;
+  overflow-y: auto;
+  padding: 0 .25rem 0 0;
+  list-style: none;
+}
+.deal-list h4 { margin: 0; font-size: 1.05rem; }
+.game h3 { margin: 0; line-height: 1.35; }
+
+.industry-news { margin-top: 3rem; }
+.industry-news-list { display: grid; gap: .75rem; list-style: none; padding: 0; }
+
+.esports { margin-top: 3rem; }
+.esports-controls { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
+.esports-controls button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; }
+
+.broadcast-preview { margin-top: 1rem; }
+.broadcast-preview form { display: grid; gap: .35rem; width: min(100%, 34rem); }
+.broadcast-preview-controls { display: flex; gap: .5rem; }
+.broadcast-preview-controls input, .broadcast-preview-controls button { font: inherit; padding: .35rem .65rem; }
+.broadcast-preview-controls input { flex: 1; min-width: 0; }
+.broadcast-preview-controls button { flex-shrink: 0; }
+
+.news-preview {
+  color: #536176;
+  font-size: .875rem;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.esports-player {
+  width: 100%;
+  min-height: 300px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+.account form { display: grid; gap: .65rem; max-width: 22rem; margin-bottom: 1rem; }
+.account label { display: grid; }
+.account input, .account button { font: inherit; padding: .35rem .65rem; }
+
+.esports-controls { flex-wrap: wrap; }
+.esports-controls [aria-pressed="true"] { border-color: #204faf; color: #204faf; }
+.esports-settings { display: grid; gap: .75rem; max-width: 36rem; margin: 1rem 0; }
+.esports-settings label { display: block; margin: .25rem 0; }
+.esports-settings input, .esports-settings select { max-width: 100%; font: inherit; }
+
+.esports-schedule { margin-top: 1.75rem; }
+.esports-schedule-header, .esports-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .4rem 1rem;
+}
+.esports-schedule-header { justify-content: space-between; margin-bottom: .65rem; }
+.esports-schedule-header h3 { margin: 0; }
+.esports-schedule-header h3 span { font-size: .85rem; font-weight: 400; color: #536176; }
+.esports-schedule-actions button {
+  border: 0;
+  background: transparent;
+  padding: .35rem 0;
+  font: inherit;
+  font-size: .875rem;
+  color: #204faf;
+  cursor: pointer;
+}
+.esports-schedule-actions button:hover { text-decoration: underline; }
+.esports-schedule-list {
+  max-height: min(18rem, 55dvh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #d7e0ee;
+}
+.esports-schedule-list:focus-visible { outline: 2px solid #204faf; outline-offset: 2px; }
+.esports-schedule-list li { border-bottom: 1px solid #d7e0ee; }
+.esports-schedule-row {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  gap: .65rem;
+  align-items: baseline;
+  width: 100%;
+  padding: .65rem .45rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  line-height: 1.4;
+  color: inherit;
+  cursor: pointer;
+}
+.esports-schedule-row time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.esports-schedule-match { display: grid; gap: .15rem; overflow-wrap: anywhere; }
+.esports-schedule-match span { font-size: .8125rem; color: #536176; }
+.esports-schedule-row:hover, .esports-schedule-row[aria-pressed="true"] { background: #e9eff9; }
+.esports-schedule-row[aria-pressed="true"] strong { color: #204faf; }
+.esports-schedule-row:focus-visible { outline: 2px solid #204faf; outline-offset: -2px; }
+
+@media (max-width: 34rem) {
+  .esports-schedule-row {
+    grid-template-columns: 2.8rem minmax(0, 1fr);
+    gap: .35rem;
+    padding-inline: .25rem;
+  }
+}
+
+.admin-tabs, .admin-search { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:1rem 0; }
+.admin-tabs button, .admin-dashboard button { border:1px solid #c6d3e4; border-radius:.4rem; padding:.4rem .8rem; background:white; color:#203553; cursor:pointer; }
+.admin-tabs button[aria-pressed="true"] { background:#233d65; color:white; border-color:#233d65; }
+.admin-dashboard button:disabled { opacity:.55; cursor:default; }
+.admin-list { padding:0; list-style:none; border-radius:.65rem; background:white; }
+.admin-list li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding:1rem; border-bottom:1px solid #dae2ef; overflow-wrap:anywhere; }
+.admin-list small { display:block; color:#536176; }
+.admin-list .account { flex-basis:100%; }
+.admin-list fieldset { min-width:0; }
+.admin-list input { max-width:100%; box-sizing:border-box; }
+.esports-game-picker button {
+  min-height: 2.25rem;
+  padding: .3rem .65rem;
+  border: 1px solid #d7e0ee;
+  border-radius: .4rem;
+  background: white;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.esports-game-picker button[aria-pressed="true"] { background: #e9eff9; }
+.esports-game-picker + .esports-settings { padding: .5rem 0; }
+.esports-settings #esports-url-help { margin: 0; color: #536176; font-size: .875rem; }
+.esports-controls select { min-width: 0; max-width: calc(100% - 7rem); font: inherit; }
+.esports-event-card { margin-top: .75rem; }
