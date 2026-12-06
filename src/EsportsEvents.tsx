@@ -3,6 +3,8 @@ import { useEffect, useId, useState, useRef } from 'react';
 import type { FormEvent } from 'react';
 
 type EsportsEvent = {
+  channel_url?: string | null;
+  user_registered?: boolean;
   slug: string;
   game: string;
   title: string;
@@ -81,10 +83,16 @@ function broadcastSource(watchUrl: string | null): BroadcastSource | null {
       embed: `https://www.youtube-nocookie.com/embed/${youtubeId}?autoplay=1&mute=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`,
     };
   }
+  if (['www.twitch.tv','twitch.tv','m.twitch.tv'].includes(url.hostname)) {
+    const path = url.pathname.replace(/\/$/, '');
+    const vod = path.match(/^\/videos\/(\d+)$/)?.[1];
+    if (vod || /^\/[a-z0-9_]{1,25}$/i.test(path)) return { platform: 'Twitch', url: 'https://www.twitch.tv' + path,
+      embed: 'https://player.twitch.tv/?' + (vod ? 'video=v' + vod : 'channel=' + path.slice(1)) + '&parent=' + encodeURIComponent(location.hostname) + '&autoplay=true&muted=true' };
+  }
   const path = url.pathname.replace(/\/$/, '');
   if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname) &&
       /^\/(?:@(?:[\w.-]|%[\da-f]{2})+|(?:channel|c|user)\/[\w.-]+)(?:\/(?:live|streams))?$/i.test(path)) {
-    const channel = path.match(/^\/channel\/(UC[\w-]{22})\/live$/)?.[1];
+    const channel = path.match(/^\/channel\/(UC[\w-]{22})(?:\/(?:streams|live))?$/)?.[1];
     return { platform: 'YouTube', url: `https://www.youtube.com${path}`,
       embed: channel ? `https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}&autoplay=1&mute=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}` : undefined };
   }
@@ -128,11 +136,9 @@ function SourceLink({ source, directory = false }: { source: BroadcastSource; di
 
 function Broadcast({ title, sources, eventUrl }: { title: string; sources: BroadcastSource[]; eventUrl?: string | null }) {
   const [failed, setFailed] = useState<string[]>([]);
-  const [retry, setRetry] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
   const playerId = useId();
-  const playable = sources.filter(item => item.embed && !failed.includes(item.url));
-  const current = playable[0] ?? [...sources].reverse().find(item => item.embed);
+  const current = sources.find(item => item.embed && !failed.includes(item.url));
   const source = current?.url;
   const embed = current?.embed;
   useEffect(() => {
@@ -210,29 +216,26 @@ function Broadcast({ title, sources, eventUrl }: { title: string; sources: Broad
     const timer = setInterval(() => { if (!ready) send({ event: 'listening' }); },500);
 
     return () => { clearInterval(timer); window.removeEventListener('message',receive); };
-  },[source,embed,playerId,retry]);
+  },[source,embed,playerId]);
   return <>
-    {embed && <iframe ref={frame} id={playerId} key={embed + retry} className="esports-player" src={embed} title={title} allow="autoplay; fullscreen" allowFullScreen />}
-    {current && !playable.length && <button onClick={() => { setFailed([]); setRetry(value => value + 1); }}>중계 다시 재생</button>}
-    {current && playable.length > 1 && <button onClick={() => setFailed(previous => [...previous,current.url])}>다른 중계로 전환</button>}
-    {!embed && <p>{sources.length ? '아래 링크에서 중계를 시청할 수 있어요.' : '경기 데이터에 중계 주소가 아직 제공되지 않았어요.'}</p>}
-    {sources.map(item => <SourceLink key={item.url} source={item} />)}
+    {embed && <iframe ref={frame} id={playerId} key={embed} className="esports-player" src={embed} title={title} allow="autoplay; fullscreen" allowFullScreen />}
+    {!embed && sources[0] && <SourceLink source={sources[0]} />}
+    {!sources.length && <p>경기 데이터에 중계 주소가 아직 제공되지 않았어요.</p>}
     {!sources.length && eventUrl && <a href={eventUrl} target="_blank" rel="noopener noreferrer">공식 일정 보기 ↗</a>}
   </>;
 }
 
-type CustomGame = { name: string; url?: string | null; starts_at?: string | null };
+type CustomGame = { tournament?: string; live_url?: string; twitch_url?: string; schedule_url?: string; schedule?: { title: string; starts_at: string; streams?: string[] }[] | null; name: string; url?: string | null; starts_at?: string | null };
 type Settings = {
   games?: string[];
   selectedGames?: string[];
-  slots?: (null | { match: string } | { title: string; url: string })[];
   customGames?: Record<string, CustomGame>;
 };
 
 type Schedule = { matches: EsportsEvent[]; scheduleAvailable: boolean; liveAvailable: boolean };
 
 const interestLimit = 3;
-const customGameLimit = 10;
+
 const officialChannels: Record<string, string> = {
   '배틀그라운드': 'https://www.youtube.com/@pubgesportskr/live',
   '리그 오브 레전드': 'https://www.youtube.com/@lolesports/streams',
@@ -268,7 +271,14 @@ function EventCard({ card, matches, now, fallback }: {
   const event = match ?? card;
   const sources = eventSources(event);
   const eventUrl = event.event_url && !/(^|\.)chzzk\.naver\.com\.?$/i.test((URL.canParse(event.event_url) ? new URL(event.event_url).hostname : '')) ? event.event_url : null;
-  const mayPlay = canOpenBroadcast(event, now) ||
+  if (event.game === '오버워치' && (!sources.length || event.live)) {
+    for (const url of [officialChannels['오버워치'], 'https://www.twitch.tv/ow_esports']) {
+      const extra = broadcastSource(url);
+      if (extra && !sources.some(item => item.url === extra.url)) sources.push(extra);
+    }
+    sources.sort((a,b) => Number(b.platform === 'YouTube') - Number(a.platform === 'YouTube'));
+  }
+  const mayPlay = card.user_registered || event.game === '오버워치' || canOpenBroadcast(event, now) ||
     ((event.kind !== 'match' || event.status === 'finished') &&
       sources.some(source => source.platform === 'YouTube' && source.embed && !source.embed.includes('/embed/live_stream?')));
   return (
@@ -277,10 +287,11 @@ function EventCard({ card, matches, now, fallback }: {
       <h3>{card.title}</h3>
       {match ? <p>{match.title}</p> : event.kind === 'match' && (event.series || event.league) && <p>{event.series || event.league}</p>}
       <p>시작 <time dateTime={event.starts_at}>{dateTime.format(new Date(event.starts_at))}</time> (KST)</p>
+      {event.channel_url && !sources.length && <p>이 경기와 일치하는 중계를 아직 확인하지 못했어요. <a href={event.channel_url} target="_blank" rel="noreferrer">공식 방송 채널 보기 ↗</a></p>}
       {!sources.length && fallback && <SourceLink source={fallback} directory />}
-      {mayPlay && (sources.length > 0 || !fallback)
+      {event.channel_url && !sources.length ? null : mayPlay && (sources.length > 0 || !fallback)
         ? <Broadcast key={event.slug} title={event.title + ' 중계'} sources={sources} eventUrl={eventUrl} />
-        : sources.length ? sources.map(source => <SourceLink key={source.url} source={source} />)
+        : sources.length ? <SourceLink source={sources[0]} />
         : eventUrl && <a href={eventUrl} target="_blank" rel="noopener noreferrer">공식 일정 보기 ↗</a>}
     </div>
   );
@@ -339,7 +350,7 @@ export function EsportsEvents({ member }: { member: string | null }) {
   return (
     <section className="esports" aria-labelledby="esports-heading">
       <h2 id="esports-heading">대회·방송</h2>
-      <small>GameInfo에서는 유튜브 중계만 재생할 수 있어요.</small>
+      <small>GameInfo에서는 유튜브와 트위치에서만 대회를 중계합니다.</small>
       <EsportsBoard key={member ?? 'guest'} member={member} featured={featured} matches={matches} now={checkedAt}
         schedule={schedule} refresh={() => setAttempt(current => current + 1)} />
     </section>
@@ -352,14 +363,11 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsError, setSettingsError] = useState(false);
+  const channelRefreshPeriod = Math.floor(now / (15 * 60000));
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [draft, setDraft] = useState<string[] | null>(null);
   const [savingSelection, setSavingSelection] = useState(false);
   const [selectionError, setSelectionError] = useState('');
-  const [managing, setManaging] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [addError, setAddError] = useState('');
   const [guest,setGuest] = useState<GuestPick[]>(defaults);
   const [chosenGame, setSelectedGame] = useState('');
   const [selectedMatch, setSelectedMatch] = useState('');
@@ -378,17 +386,11 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
       if (!controller.signal.aborted) setSettingsError(true);
     });
     return () => controller.abort();
-  }, [member, settingsAttempt]);
+  }, [member, settingsAttempt, channelRefreshPeriod]);
 
-  const customGames = { ...settings?.customGames };
-  // Older profiles can already have manually entered broadcasts.
-  for (const slot of settings?.slots ?? []) {
-    if (slot && 'url' in slot && !Object.hasOwn(customGames, gameKey(slot.title))) {
-      Object.defineProperty(customGames, gameKey(slot.title), { value: { name: slot.title, url: slot.url }, enumerable: true });
-    }
-  }
+  const customGames = settings?.customGames ?? {};
   const options = new Map(games.map(game => [game, game]));
-  for (const [key, game] of Object.entries(customGames)) options.set('custom:' + key, game.name);
+  for (const [key, game] of Object.entries(customGames)) options.set('catalog:' + key, game.name);
   const savedGames = (settings?.selectedGames ?? settings?.games ?? [])
     .filter(game => options.has(game)).slice(0, interestLimit);
   useEffect(()=>{
@@ -405,7 +407,7 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
     return ()=>{controller.abort();clearInterval(timer);};
   },[member]);
   const gameOptions = member ? savedGames : guest.map(p=>p.game);
-  const selectedGame = !member && !gameOptions.includes(chosenGame) ? '' : chosenGame;
+  const selectedGame = !gameOptions.includes(chosenGame) ? '' : chosenGame;
   const preferred = !member && guest.find(p=>p.game===selectedGame)?.slug;
 
   function chooseGame(game: string) {
@@ -414,7 +416,7 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
   }
 
   async function saveSelection() {
-    if (!member || !draft || savingSelection || saving) return;
+    if (!member || !draft || savingSelection) return;
     setSavingSelection(true);
     setSelectionError('');
     try {
@@ -426,7 +428,7 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
       setSettings(previous => ({ ...previous, selectedGames: result.selectedGames }));
       if (!result.selectedGames.includes(selectedGame)) chooseGame(result.selectedGames[0] ?? '');
       setDraft(null);
-      setEditing(null);
+
     } catch {
       setSelectionError('관심 종목 선택을 저장하지 못했습니다. 다시 시도해 주세요.');
     } finally {
@@ -434,92 +436,36 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
     }
   }
 
-  async function saveGame(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!member || !settings || editing === null || saving) return;
-    setAddError('');
-    const fields = new FormData(event.currentTarget);
-    const name = String(fields.get('gameName') ?? '').trim();
-    const url = String(fields.get('gameUrl') ?? '').trim();
-    const source = broadcastSource(url);
-    const key = gameKey(name);
-    if (!key) {
-      setAddError('게임 이름을 입력해 주세요.');
-      return;
-    }
-    if (url && (!source || source.url.length > 500)) {
-      setAddError('YouTube의 영상·방송·채널 주소를 입력해 주세요.');
-      return;
-    }
-    if ((key !== editing && Object.hasOwn(customGames, key)) || games.some(game => gameKey(game) === key)) {
-      setAddError('이미 관심 종목에 있는 게임입니다.');
-      return;
-    }
-    const date = String(fields.get('startsAt') ?? '');
-    const startsAt = date ? new Date(date + '+09:00') : null;
-    if (startsAt && !Number.isFinite(startsAt.getTime())) {
-      setAddError('경기 시작 일시를 확인해 주세요.');
-      return;
-    }
-    const newGame = { name, url: source?.url ?? null, starts_at: startsAt?.toISOString(), selectIfRoom: true };
-    setSaving(true);
-    try {
-      const response = await fetch('/api/me/esports/games' + (editing ? '/' + encodeURIComponent('custom:' + editing) : ''), {
-        method: editing ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newGame),
-      });
-      if (response.status === 409) {
-        const result: { code?: string } = await response.json().catch(() => ({}));
-        setAddError(result.code === 'registration_limit' ? '직접 등록은 최대 10개까지 가능합니다.' : '이미 등록한 종목입니다.');
-        return;
-      }
-      if (!response.ok) throw new Error();
-      const next: Settings = await response.json();
-      setSettings(next);
-      const id = 'custom:' + key;
-      if ((!editing || selectedGame === 'custom:' + editing) && next.selectedGames?.includes(id)) chooseGame(id);
-      refresh();
-      setEditing(null);
-    } catch {
-      setAddError('관심 종목을 저장하지 못했습니다. 다시 시도해 주세요.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function deleteGame(key: string, name: string) {
-    if (saving || !window.confirm(`직접 등록한 ‘${name}’을 삭제할까요?`)) return;
-    setSaving(true);
-    setAddError('');
-    try {
-      const response = await fetch('/api/me/esports/games/' + encodeURIComponent('custom:' + key), { method: 'DELETE' });
-      if (!response.ok) throw new Error();
-      const next: Settings = await response.json();
-      setSettings(next);
-      if (selectedGame === 'custom:' + key) chooseGame('');
-      setEditing(null);
-    } catch {
-      setAddError('종목을 삭제하지 못했습니다. 다시 시도해 주세요.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const editedGame = editing ? customGames[editing] : undefined;
-  const registeredCount = Object.keys(customGames).length;
-  const custom = selectedGame.startsWith('custom:') ? customGames[selectedGame.slice(7)] : undefined;
+  const custom = selectedGame.startsWith('catalog:') ? customGames[selectedGame.slice(8)] : undefined;
   const dayStart = Math.floor((now + koreaOffsetMs) / dayMs) * dayMs - koreaOffsetMs;
   const listedMatches: EsportsEvent[] = [];
   for (const id of gameOptions) {
     if (selectedGame && id !== selectedGame) continue;
-    const registered = id.startsWith('custom:') ? customGames[id.slice(7)] : undefined;
+    const registered = id.startsWith('catalog:') ? customGames[id.slice(8)] : undefined;
     const matching = matches.filter(match => registered
       ? gameKey(match.game) === gameKey(registered.name)
       : match.game === id);
     listedMatches.push(...matching.map(match => registered
-      ? { ...match, watch_url: match.watch_url ?? registered.url ?? null } : match));
-    if (registered?.starts_at && !matching.some(match => Date.parse(match.starts_at) === Date.parse(registered.starts_at!))) {
-      listedMatches.push({ slug: id, title: registered.name, game: registered.name, kind: 'match',
-        starts_at: registered.starts_at, watch_url: registered.url ?? null, event_url: null,
+      ? { ...match, user_registered:true, streams: [...(match.streams ?? []), ...[registered.live_url ?? registered.url, registered.twitch_url].filter((s): s is string => !!s)], watch_url: match.watch_url ?? registered.url ?? null } : match));
+    for (const row of registered?.schedule ?? []) {
+      if (!registered) continue;
+      const existing = listedMatches.find(match => gameKey(match.game) === gameKey(registered.name) && match.title === row.title && Date.parse(match.starts_at) === Date.parse(row.starts_at));
+      if (existing) {
+        if (row.streams?.length) { existing.streams = row.streams; existing.watch_url = null; }
+        else {
+          const original = matching.find(match => match.slug === existing.slug);
+          existing.streams = original?.streams ?? [];
+          existing.watch_url = original?.watch_url ?? null;
+          existing.channel_url = registered.url || registered.twitch_url;
+        }
+        continue;
+      }
+      listedMatches.push({ user_registered:true, slug: JSON.stringify([id, row.title, row.starts_at]), title: row.title, game: registered.name,
+        starts_at: row.starts_at, league: registered.tournament, kind: 'match', status: 'not_started', streams: row.streams ?? [], watch_url: null, channel_url: registered.url || registered.twitch_url, event_url: registered.schedule_url ?? null });
+    }
+    if (!registered?.schedule_url && registered?.starts_at && !matching.some(match => Date.parse(match.starts_at) === Date.parse(registered.starts_at!))) {
+      listedMatches.push({ user_registered:true, slug: id, title: registered.tournament || registered.name, game: registered.name, kind: 'match',
+        starts_at: registered.starts_at, streams: [registered.live_url ?? registered.url, registered.twitch_url].filter((s): s is string => !!s), watch_url: registered.url ?? null, event_url: null,
         broadcast_available: now >= Date.parse(registered.starts_at) - broadcastLeadMs &&
           Date.parse(registered.starts_at) >= dayStart });
     }
@@ -540,7 +486,7 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
       || today.find(event => Date.parse(event.starts_at) >= now) || events[0]) : undefined;
   const fallback = selectedGame && Object.hasOwn(officialChannels, selectedGame)
     ? broadcastSource(officialChannels[selectedGame]) : null;
-  const customSource = broadcastSource(custom?.url ?? null);
+  const customSources = [custom?.live_url ?? custom?.url, custom?.twitch_url].map(url => broadcastSource(url ?? null)).filter((s): s is BroadcastSource => !!s);
 
   return (
     <>
@@ -556,15 +502,15 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
         <button type="button" onClick={() => setSettingsAttempt(current => current + 1)}>다시 시도</button></p>}
       {member && <div className="esports-tools">
         <section aria-label="관심 종목 선택">
-          <button type="button" disabled={!settings || savingSelection || saving} aria-expanded={draft !== null} onClick={() => {
+          <button type="button" disabled={!settings || savingSelection} aria-expanded={draft !== null} onClick={() => {
           setDraft(current => current === null ? [...savedGames] : null);
-          setManaging(false);
-          setEditing(null);
+
+
           setSelectionError('');
         }}>관심 종목 선택</button>
       {draft !== null && (
         <div className="esports-settings">
-          <fieldset disabled={savingSelection || saving}>
+          <fieldset disabled={savingSelection}>
             <legend>볼 종목 선택 ({draft.length}/{interestLimit})</legend>
             {[...options].map(([id, name]) => (
               <label key={id}>
@@ -580,57 +526,15 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
           </fieldset>
           {selectionError && <p role="alert">{selectionError}</p>}
           <div className="deal-controls">
-            <button type="button" disabled={saving || savingSelection} onClick={() => void saveSelection()}>선택 저장</button>
-            <button type="button" disabled={saving || savingSelection} onClick={() => { setDraft(null); setEditing(null); }}>취소</button>
+            <button type="button" disabled={savingSelection} onClick={() => void saveSelection()}>선택 저장</button>
+            <button type="button" disabled={savingSelection} onClick={() => { setDraft(null); }}>취소</button>
           </div>
         </div>
       )}
         </section>
-        <section aria-label="직접 등록 게임 관리">
-          <button type="button" disabled={!settings || savingSelection || saving} aria-expanded={managing} onClick={() => {
-          setManaging(current => !current);
-          setDraft(null);
-          setEditing(null);
-          setAddError('');
-        }}>직접 등록 관리</button>
-      {member && managing && (
-        <section className="esports-settings" aria-label="직접 등록 관리">
-          <h4>직접 등록한 게임 ({registeredCount}/{customGameLimit})</h4>
-          {registeredCount > 0 && <ul>
-            {Object.entries(customGames).map(([key, game]) => (
-              <li key={key} className="deal-controls">
-                <span>{game.name}</span>
-                <button type="button" disabled={saving} aria-label={game.name + ' 수정'} onClick={() => {
-                  setEditing(key);
-                  setAddError('');
-                }}>수정</button>
-                <button type="button" disabled={saving} aria-label={game.name + ' 삭제'} onClick={() => void deleteGame(key, game.name)}>삭제</button>
-              </li>
-            ))}
-          </ul>}
-          <button type="button" disabled={saving || registeredCount >= customGameLimit} onClick={() => {
-            setEditing('');
-            setAddError('');
-          }}>+ 게임 추가</button>
-          {editing !== null && <form key={editing} className="esports-settings" aria-label={editing ? '등록 게임 수정' : '등록 게임 추가'} onSubmit={saveGame}>
-            <label>게임 이름 <input name="gameName" defaultValue={editedGame?.name} required maxLength={80} disabled={saving} /></label>
-            <label>경기 시작 일시 (한국 시간) <input name="startsAt" type="datetime-local" disabled={saving}
-              required={!editing || !!editedGame?.starts_at}
-              defaultValue={editedGame?.starts_at
-                ? new Date(Date.parse(editedGame.starts_at) + koreaOffsetMs).toISOString().slice(0, 16)
-                : editing ? '' : new Date(Date.now() + koreaOffsetMs).toISOString().slice(0, 16)} /></label>
-            <label>YouTube 방송 주소 (선택) <input name="gameUrl" type="url" maxLength={500} disabled={saving}
-              defaultValue={editedGame?.url ?? ''} placeholder="https://…" /></label>
-            <div className="deal-controls">
-              <button type="submit" disabled={saving}>{editing ? '변경 저장' : '추가'}</button>
-              <button type="button" disabled={saving} onClick={() => { setEditing(null); setAddError(''); }}>취소</button>
-            </div>
-          </form>}
-          {addError && <p role="alert">{addError}</p>}
-        </section>
-      )}
-        </section>
       </div>}
+
+      {gameOptions.some(id => (!selectedGame || selectedGame === id) && id.startsWith('catalog:') && customGames[id.slice(8)]?.schedule === null) && <p role="status">등록한 링크에서 경기 일정을 읽지 못했습니다. 문의하기로 알려 주세요.</p>}
       {card && events.length > 1 && (
         <div className="esports-controls">
           <button type="button" aria-label="이전 경기" onClick={() => setSelectedMatch(events[(events.indexOf(card) + events.length - 1) % events.length].slug)}>←</button>
@@ -643,13 +547,12 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
       {card && <EventCard key={card.slug} card={card} matches={matches} now={now} fallback={fallback} />}
       {custom && !card && <div className="game esports-event-card">
         <h3>{custom.name}</h3>
-        {custom.starts_at && <p>등록한 경기 시작 {dateTime.format(new Date(custom.starts_at))} (KST)</p>}
-        {customSource && (custom.starts_at ? <SourceLink source={customSource} /> :
-          <Broadcast key={selectedGame} title={custom.name + ' 중계'} sources={[customSource]} />)}
+        {!custom.schedule_url && custom.starts_at && <p>등록한 경기 시작 {dateTime.format(new Date(custom.starts_at))} (KST)</p>}
+        {!!customSources.length && <Broadcast key={selectedGame} title={custom.name + ' 중계'} sources={customSources} />}
       </div>}
       {!card && !custom && fallback && <div className="game esports-event-card">
         <h3>{selectedGame}</h3>
-        <SourceLink source={fallback} directory />
+         {selectedGame === '오버워치' ? <Broadcast title="오버워치 공식 중계" sources={[fallback, broadcastSource('https://www.twitch.tv/ow_esports')!]} /> : <SourceLink source={fallback} directory />}
       </div>}
       {(!member || savedGames.length > 0) && <section className="esports-schedule" aria-labelledby="esports-schedule-heading">
         <div className="esports-schedule-header">
@@ -682,4 +585,114 @@ function EsportsBoard({ member, featured, matches, now, schedule, refresh }: {
       </section>}
     </>
   );
+}
+
+export function AdminTournamentCatalog() {
+  const endpoint = '/api/admin/esports-catalog';
+  const [customGames, setGames] = useState<Record<string, CustomGame>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [revision, reload] = useState(0);
+  const editedGame = editing ? customGames[editing] : undefined;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(endpoint, {signal:controller.signal}).then(async response => {
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (!controller.signal.aborted) setGames(data);
+    }).catch(() => { if (!controller.signal.aborted) setAddError('대회 목록을 불러오지 못했습니다.'); });
+    return () => controller.abort();
+  }, [revision]);
+  async function saveGame(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editing === null || saving) return;
+    setAddError('');
+    const fields = new FormData(event.currentTarget);
+    const name = String(fields.get('gameName') ?? '').trim();
+    const url = String(fields.get('gameUrl') ?? '').trim();
+    const source = broadcastSource(url);
+    const key = gameKey(name);
+    if (!key) {
+      setAddError('게임 이름을 입력해 주세요.');
+      return;
+    }
+    if (url && (!source || source.url.length > 500)) {
+      setAddError('YouTube 또는 Twitch의 공식 채널·영상 주소를 입력해 주세요.');
+      return;
+    }
+    if ((key !== editing && Object.hasOwn(customGames, key)) || games.some(game => gameKey(game) === key)) {
+      setAddError('이미 관심 종목에 있는 게임입니다.');
+      return;
+    }
+    const date = String(fields.get('startsAt') ?? '');
+    const startsAt = date ? new Date(date + '+09:00') : null;
+    if (startsAt && !Number.isFinite(startsAt.getTime())) {
+      setAddError('경기 시작 일시를 확인해 주세요.');
+      return;
+    }
+    const scheduleUrl = String(fields.get('scheduleUrl') ?? '').trim();
+    if (scheduleUrl && !scheduleUrl.startsWith('https://')) { setAddError('HTTPS 경기 일정 링크를 입력해 주세요.'); return; }
+    if (!scheduleUrl && !startsAt) { setAddError('경기 시작 일시 또는 일정 링크를 입력해 주세요.'); return; }
+    const twitchInput = String(fields.get('twitchUrl') ?? '').trim();
+    const twitch = broadcastSource(twitchInput);
+    if (twitchInput && (!twitch || twitch.platform === source?.platform)) { setAddError('추가 주소에는 다른 플랫폼의 공식 방송 주소를 입력해 주세요.'); return; }
+    const sources = [source,twitch];
+    await change('PUT', editing, {name, tournament:String(fields.get('tournament') ?? '').trim(), url:sources.find(item => item?.platform === 'YouTube')?.url, twitch_url:sources.find(item => item?.platform === 'Twitch')?.url,
+      schedule_url:scheduleUrl, starts_at:startsAt?.toISOString()});
+  }
+  async function change(method: 'PUT' | 'DELETE', key: string, body?: object) {
+    setSaving(true);
+    setAddError('');
+    try {
+      const response = await fetch(endpoint + '/' + encodeURIComponent(key), {
+        method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      });
+      if (response.status === 422) throw Error((await response.json()).message);
+      if (!response.ok) throw Error(response.status === 409 ? '이미 등록한 종목입니다.' : '대회 변경을 저장하지 못했습니다.');
+      setEditing(null);
+      reload(value => value + 1);
+    } catch (error) { setAddError(error instanceof Error ? error.message : '다시 시도해 주세요.'); }
+    finally { setSaving(false); }
+  }
+  if (!Object.keys(customGames).length && !addError) return null;
+  return <section className="esports-settings"><h3>등록된 대회 관리</h3>
+    <ul>{Object.entries(customGames).map(([key, game]) => <li key={key}>{game.name}{' '}
+      <button disabled={saving} onClick={() => {setEditing(key);setAddError('');}}>수정</button>
+      <button disabled={saving} onClick={() => {if (window.confirm(game.name + ' 대회를 목록에서 삭제할까요?')) void change('DELETE', key);}}>삭제</button>
+    </li>)}</ul>
+          {editing !== null && <form key={editing} className="esports-settings" aria-label="등록 게임 수정" onSubmit={saveGame}>
+            <label>게임 이름 <input name="gameName" defaultValue={editedGame?.name} readOnly required maxLength={80} disabled={saving} /></label>
+            <div className="schedule-link-field">
+              <label htmlFor="esports-schedule-url">공식 경기 일정 주소</label>
+              <details>
+                <summary aria-label="경기 일정 링크 등록 방법" title="경기 일정 링크 등록 방법">ⓘ</summary>
+                <ol>
+                  <li>대회 공식 사이트에서 경기 날짜와 시간이 표시된 일정 페이지를 여세요. ‘캘린더 구독’이나 ‘iCal’이 있다면 공개 .ics 링크를 복사하세요.</li>
+                  <li>https://로 시작하는 주소를 아래 칸에 붙여 넣으세요. 예를 들어 콜 오브 듀티 리그는 <a href="https://www.callofdutyleague.com/en-us/schedule" target="_blank" rel="noreferrer">공식 일정 페이지</a> 주소를 그대로 사용하면 됩니다. 공식 방송 주소 칸에는 YouTube 또는 Twitch 주소를 입력하세요.</li>
+                  <li>저장 후 회원이 해당 게임을 관심 종목으로 선택하면 ‘오늘의 경기 일정’에서 한국 시간 기준 당일 경기를 확인할 수 있습니다.</li>
+                  <li>일정을 읽지 못했다면 로그인 없이 열리는 공식 일정인지 확인하세요. 일반 페이지는 구조화된 경기 정보가 있어야 합니다. 지원되는 주소가 없으면 일정 링크를 비우고 아래에 경기 시작 일시를 한국 시간으로 직접 입력하세요.</li>
+                </ol>
+              </details>
+              <input id="esports-schedule-url" name="scheduleUrl" type="url" maxLength={2000} disabled={saving}
+                defaultValue={editedGame?.schedule_url ?? ''} placeholder="https://…" />
+            </div>
+            <label>공식 방송 주소 (YouTube 또는 Twitch) <input name="gameUrl" type="url" maxLength={500}
+              defaultValue={editedGame?.url || editedGame?.twitch_url || ''} placeholder="https://www.youtube.com/@CODLeague/streams" disabled={saving} /></label>
+            <details><summary>추가 설정</summary>
+            <label>대회명 (선택) <input name="tournament" maxLength={120} defaultValue={editedGame?.tournament} placeholder="예: 콜 오브 듀티 리그" disabled={saving} /></label>
+            <label>경기 시작 일시 (한국 시간) <input name="startsAt" type="datetime-local" disabled={saving}
+              defaultValue={editedGame?.starts_at
+                ? new Date(Date.parse(editedGame.starts_at) + koreaOffsetMs).toISOString().slice(0, 16)
+                : ''} /></label>
+              <label>다른 플랫폼 방송 주소 (선택) <input name="twitchUrl" type="url" disabled={saving}
+                defaultValue={editedGame?.url ? editedGame.twitch_url ?? '' : ''} /></label>
+            </details>
+            <div className="deal-controls">
+              <button type="submit" disabled={saving}>변경 저장</button>
+              <button type="button" disabled={saving} onClick={() => { setEditing(null); setAddError(''); }}>취소</button>
+            </div>
+          </form>}
+    {addError && <p role="alert">{addError}</p>}
+  </section>;
 }
